@@ -1,0 +1,13 @@
+<script>
+const tabela = document.getElementById('tabelaAgendamentos').querySelector('tbody');
+let agendamentos = JSON.parse(localStorage.getItem('agendamentos')) || [];
+
+agendamentos.forEach(a => {
+    let row = tabela.insertRow();
+    row.insertCell(0).innerText = a.data;
+    row.insertCell(1).innerText = a.hora;
+    row.insertCell(2).innerText = a.nome;
+    row.insertCell(3).innerText = a.servico;
+    row.insertCell(4).innerText = a.obs;
+});
+</script>

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Painel Admin — Kaillany Lash Designer</title>
+<style>
+  :root{
+    --gold: #d4af37;
+    --bg: #000;
+    --panel: #0f0f10;
+    --light: #fff;
+    --muted: #bbb;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial, sans-serif;background:var(--bg);color:var(--light)}
+  .container{width:94%;max-width:1400px;margin:20px auto;padding:12px}
+  h1{color:var(--gold);margin-bottom:6px}
+  .topbar{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .tabs{display:flex;gap:8px}
+  .tab{padding:8px 14px;border-radius:8px;background:transparent;color:var(--light);border:1px solid rgba(212,175,55,.12);cursor:pointer;font-weight:700}
+  .tab.active{background:var(--gold);color:#000}
+  .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input[type="text"], input[type="date"], select { padding:8px;border-radius:8px;border:1px solid rgba(212,175,55,.12);background:var(--panel);color:var(--light) }
+  button.primary{background:var(--gold);color:#000;padding:8px 12px;border-radius:8px;border:none;font-weight:700;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid rgba(212,175,55,.08);color:var(--light);padding:6px 10px;border-radius:8px;cursor:pointer}
+
+  .panel{background:var(--panel);padding:12px;border-radius:10px;border:1px solid rgba(212,175,55,.06)}
+  table{width:100%;border-collapse:collapse;margin-top:12px}
+  th,td{padding:10px;border-bottom:1px solid rgba(212,175,55,.06);text-align:left;font-size:0.95rem}
+  thead th{position:sticky;top:0;background:rgba(0,0,0,.85);color:var(--light);}
+  .col-actions{display:flex;gap:6px;justify-content:flex-end}
+  .btn-small{padding:6px 8px;border-radius:8px;border:none;cursor:pointer;font-weight:700}
+  .confirm{background:var(--gold);color:#000}
+  .cancel{background:#ff5c5c;color:#fff}
+  .delete{background:#8b0000;color:#fff}
+  .restore{background:#4caf50;color:#fff}
+  .status-pill{display:inline-block;padding:6px 8px;border-radius:999px;font-weight:700}
+  .status-pendente{background:#f6e7b8;color:#000}
+  .status-confirmado{background:#c6f6d5;color:#000}
+  .status-cancelado{background:#f8d7da;color:#61121b}
+
+  .message{margin-top:8px;padding:10px;border-radius:8px;display:none}
+  .msg-ok{background:#dff0d8;color:#083106}
+  .msg-error{background:#f8d7da;color:#61121b}
+
+  /* responsive */
+  @media (max-width:880px){
+    th,td{font-size:0.85rem}
+    .col-actions{justify-content:flex-start;gap:8px}
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+    <h1>Painel Administrativo — Agendamentos</h1>
+
+    <div class="topbar">
+      <div class="tabs" role="tablist" aria-label="abas de visualização">
+        <button id="tabActive" class="tab active" role="tab" aria-selected="true">Agendamentos Ativos</button>
+        <button id="tabCanceled" class="tab" role="tab" aria-selected="false">Agendamentos Cancelados</button>
+      </div>
+
+      <div class="filters">
+        <input id="searchInput" type="text" placeholder="Pesquisar por nome ou telefone">
+        <input id="dateFilter" type="date">
+        <select id="statusFilter">
+          <option value="">Todos os status</option>
+          <option value="Pendente">Pendente</option>
+          <option value="Confirmado">Confirmado</option>
+          <option value="Cancelado">Cancelado</option>
+        </select>
+        <button id="clearFilters" class="ghost">Limpar filtros</button>
+      </div>
+    </div>
+
+    <div id="msg" class="message"></div>
+
+    <div class="panel" id="panelActive">
+      <table aria-label="Tabela de agendamentos ativos">
+        <thead>
+          <tr>
+            <th>Cliente</th>
+            <th>Telefone</th>
+            <th>Serviço</th>
+            <th>Data</th>
+            <th>Hora</th>
+            <th>Status</th>
+            <th style="text-align:right">Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbodyActive"></tbody>
+      </table>
+    </div>
+
+    <div class="panel" id="panelCanceled" style="display:none;margin-top:12px">
+      <table aria-label="Tabela de agendamentos cancelados">
+        <thead>
+          <tr>
+            <th>Cliente</th>
+            <th>Telefone</th>
+            <th>Serviço</th>
+            <th>Data</th>
+            <th>Hora</th>
+            <th>Motivo do Cancel.</th>
+            <th style="text-align:right">Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbodyCanceled"></tbody>
+      </table>
+    </div>
+
+  </div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
+  import { getDatabase, ref, onValue, update, remove } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-database.js";
+
+  // === CONFIG ===
+  const firebaseConfig = {
+    apiKey: "AIzaSyCJjehHBvogK-yh8IsB621MwsCIjLeXW7o",
+    authDomain: "kaillanylash.firebaseapp.com",
+    databaseURL: "https://kaillanylash-default-rtdb.firebaseio.com",
+    projectId: "kaillanylash",
+    storageBucket: "kaillanylash.appspot.com",
+    messagingSenderId: "306170742757",
+    appId: "1:306170742757:web:f11cbd710ef5e647b0d10c"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const agRef = ref(db, 'agendamentos');
+
+  // UI elements
+  const tabActive = document.getElementById('tabActive');
+  const tabCanceled = document.getElementById('tabCanceled');
+  const panelActive = document.getElementById('panelActive');
+  const panelCanceled = document.getElementById('panelCanceled');
+  const tbodyActive = document.getElementById('tbodyActive');
+  const tbodyCanceled = document.getElementById('tbodyCanceled');
+  const msg = document.getElementById('msg');
+
+  const searchInput = document.getElementById('searchInput');
+  const dateFilter = document.getElementById('dateFilter');
+  const statusFilter = document.getElementById('statusFilter');
+  const clearFilters = document.getElementById('clearFilters');
+
+  // local cache of agendamentos
+  let agendamentos = []; // array of { id, nome, telefone, servico, data, hora, status, cancelReason?, cancelAt? }
+
+  function showMessage(text, type='ok') {
+    msg.style.display = 'block';
+    msg.textContent = text;
+    msg.className = 'message ' + (type === 'ok' ? 'msg-ok' : 'msg-error');
+    setTimeout(()=> { msg.style.display = 'none'; }, 4000);
+  }
+
+  // toggle tabs
+  tabActive.addEventListener('click', ()=> {
+    tabActive.classList.add('active');
+    tabCanceled.classList.remove('active');
+    panelActive.style.display = 'block';
+    panelCanceled.style.display = 'none';
+  });
+  tabCanceled.addEventListener('click', ()=> {
+    tabCanceled.classList.add('active');
+    tabActive.classList.remove('active');
+    panelCanceled.style.display = 'block';
+    panelActive.style.display = 'none';
+  });
+
+  // helper: apply filters
+  function applyFilters(list) {
+    const q = searchInput.value.trim().toLowerCase();
+    const fDate = dateFilter.value;
+    const fStatus = statusFilter.value;
+
+    return list.filter(item => {
+      const matchesQ = !q || (item.nome && item.nome.toLowerCase().includes(q)) || (item.telefone && item.telefone.includes(q));
+      const matchesDate = !fDate || item.data === fDate;
+      const matchesStatus = !fStatus || item.status === fStatus;
+      return matchesQ && matchesDate && matchesStatus;
+    });
+  }
+
+  // render Active table
+  function renderActive() {
+    const active = agendamentos.filter(a => a.status !== 'Cancelado');
+    const filtered = applyFilters(active);
+    tbodyActive.innerHTML = '';
+    if (filtered.length === 0) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td colspan="7" style="text-align:center;color:#bbb">Nenhum agendamento encontrado.</td>';
+      tbodyActive.appendChild(tr);
+      return;
+    }
+
+    filtered.forEach(ag => {
+      const tr = document.createElement('tr');
+
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(ag.nome)}</strong></td>
+        <td>${escapeHtml(ag.telefone || '')}</td>
+        <td>${escapeHtml(ag.servico || '')}</td>
+        <td>${escapeHtml(ag.data)}</td>
+        <td>${escapeHtml(ag.hora)}</td>
+        <td></td>
+        <td class="col-actions"></td>
+      `;
+
+      // status pill / select
+      const statusCell = tr.children[5];
+      const select = document.createElement('select');
+      ['Pendente','Confirmado','Cancelado'].forEach(s => {
+        const op = document.createElement('option');
+        op.value = s; op.text = s;
+        if (s === ag.status) op.selected = true;
+        select.appendChild(op);
+      });
+      // visual class on select
+      function applyStatusClass() {
+        select.className = select.value === 'Pendente' ? 'status-pill status-pendente' :
+                           select.value === 'Confirmado' ? 'status-pill status-confirmado' :
+                           'status-pill status-cancelado';
+      }
+      applyStatusClass();
+      select.addEventListener('change', () => applyStatusClass());
+      statusCell.appendChild(select);
+
+      // actions: Confirmar, Cancelar, Excluir
+      const actionsCell = tr.children[6];
+      const btnSave = document.createElement('button');
+      btnSave.className = 'btn-small confirm';
+      btnSave.textContent = 'Salvar';
+      btnSave.title = 'Salvar status';
+      btnSave.addEventListener('click', async () => {
+        // when saving, need to check conflicts if setting to Pendente/Confirmado
+        const newStatus = select.value;
+        if (newStatus === 'Cancelado') {
+          // ask for reason
+          const reason = prompt('Motivo do cancelamento (opcional):', '');
+          if (reason === null) return; // cancelou prompt
+          // update status + cancel info
+          try {
+            await update(ref(db, 'agendamentos/' + ag.id), {
+              status: 'Cancelado',
+              cancelReason: reason || '',
+              cancelAt: new Date().toISOString()
+            });
+            showMessage(`Agendamento de ${ag.nome} cancelado.`, 'ok');
+          } catch (err) {
+            console.error(err);
+            showMessage('Erro ao cancelar agendamento.', 'error');
+          }
+          return;
+        }
+
+        // If setting to Pendente or Confirmado, check conflict
+        if (newStatus === 'Pendente' || newStatus === 'Confirmado') {
+          // check other agendamentos
+          const conflict = agendamentos.find(a => a.id !== ag.id && a.data === ag.data && a.hora === ag.hora && a.status !== 'Cancelado');
+          if (conflict) {
+            alert(`Conflito: ${conflict.nome} já tem agendamento nesse horário (${conflict.data} ${conflict.hora}).`);
+            return;
+          }
+        }
+
+        try {
+          await update(ref(db, 'agendamentos/' + ag.id), { status: newStatus });
+          showMessage(`Status de ${ag.nome} atualizado para ${newStatus}.`, 'ok');
+        } catch (err) {
+          console.error(err);
+          showMessage('Erro ao salvar status.', 'error');
+        }
+      });
+
+      const btnCancel = document.createElement('button');
+      btnCancel.className = 'btn-small cancel';
+      btnCancel.textContent = 'Cancelar';
+      btnCancel.title = 'Cancelar agendamento (vai para aba Cancelados)';
+      btnCancel.addEventListener('click', async () => {
+        const reason = prompt('Motivo do cancelamento (opcional):', '');
+        if (reason === null) return;
+        if (!confirm(`Confirmar cancelamento do agendamento de ${ag.nome} em ${ag.data} ${ag.hora}?`)) return;
+        try {
+          await update(ref(db, 'agendamentos/' + ag.id), {
+            status: 'Cancelado',
+            cancelReason: reason || '',
+            cancelAt: new Date().toISOString()
+          });
+          showMessage(`Agendamento de ${ag.nome} cancelado.`, 'ok');
+        } catch (err) {
+          console.error(err);
+          showMessage('Erro ao cancelar.', 'error');
+        }
+      });
+
+      const btnDelete = document.createElement('button');
+      btnDelete.className = 'btn-small delete';
+      btnDelete.textContent = 'Excluir';
+      btnDelete.title = 'Excluir permanentemente';
+      btnDelete.addEventListener('click', async () => {
+        if (!confirm(`Excluir permanentemente o agendamento de ${ag.nome} em ${ag.data} ${ag.hora}?`)) return;
+        try {
+          await remove(ref(db, 'agendamentos/' + ag.id));
+          showMessage('Agendamento excluído com sucesso.', 'ok');
+        } catch (err) {
+          console.error(err);
+          showMessage('Erro ao excluir.', 'error');
+        }
+      });
+
+      // append actions
+      actionsCell.appendChild(btnSave);
+      actionsCell.appendChild(btnCancel);
+      actionsCell.appendChild(btnDelete);
+
+      tbodyActive.appendChild(tr);
+    });
+  }
+
+  // render canceled
+  function renderCanceled() {
+    const canceled = agendamentos.filter(a => a.status === 'Cancelado');
+    const filtered = applyFiltersCanceled(canceled);
+    tbodyCanceled.innerHTML = '';
+    if (filtered.length === 0) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td colspan="7" style="text-align:center;color:#bbb">Nenhum agendamento cancelado.</td>';
+      tbodyCanceled.appendChild(tr);
+      return;
+    }
+
+    filtered.forEach(ag => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(ag.nome)}</strong></td>
+        <td>${escapeHtml(ag.telefone || '')}</td>
+        <td>${escapeHtml(ag.servico || '')}</td>
+        <td>${escapeHtml(ag.data)}</td>
+        <td>${escapeHtml(ag.hora)}</td>
+        <td>${escapeHtml(ag.cancelReason || '')}</td>
+        <td class="col-actions"></td>
+      `;
+
+      const actionsCell = tr.children[6];
+
+      const btnRestore = document.createElement('button');
+      btnRestore.className = 'btn-small restore';
+      btnRestore.textContent = 'Restaurar';
+      btnRestore.title = 'Restaurar para Pendente';
+      btnRestore.addEventListener('click', async () => {
+        // Check if time slot is still free
+        const conflict = agendamentos.find(a => a.id !== ag.id && a.data === ag.data && a.hora === ag.hora && a.status !== 'Cancelado');
+        if (conflict) {
+          alert(`Não é possível restaurar — conflito com ${conflict.nome} (${conflict.data} ${conflict.hora}).`);
+          return;
+        }
+        try {
+          await update(ref(db, 'agendamentos/' + ag.id), { status: 'Pendente', cancelReason: '', cancelAt: '' });
+          showMessage('Agendamento restaurado para Pendente.', 'ok');
+        } catch (err) {
+          console.error(err);
+          showMessage('Erro ao restaurar.', 'error');
+        }
+      });
+
+      const btnDelete = document.createElement('button');
+      btnDelete.className = 'btn-small delete';
+      btnDelete.textContent = 'Excluir';
+      btnDelete.title = 'Excluir permanentemente';
+      btnDelete.addEventListener('click', async () => {
+        if (!confirm(`Excluir permanentemente o agendamento de ${ag.nome} (cancelado)?`)) return;
+        try {
+          await remove(ref(db, 'agendamentos/' + ag.id));
+          showMessage('Agendamento excluído do histórico.', 'ok');
+        } catch (err) {
+          console.error(err);
+          showMessage('Erro ao excluir.', 'error');
+        }
+      });
+
+      actionsCell.appendChild(btnRestore);
+      actionsCell.appendChild(btnDelete);
+
+      tbodyCanceled.appendChild(tr);
+    });
+  }
+
+  // helper filters for canceled (reuse same search and date filter)
+  function applyFiltersCanceled(list) {
+    const q = searchInput.value.trim().toLowerCase();
+    const fDate = dateFilter.value;
+    // statusFilter is ignored for canceled view (we show only canceled)
+    return list.filter(item => {
+      const matchesQ = !q || (item.nome && item.nome.toLowerCase().includes(q)) || (item.telefone && item.telefone.includes(q));
+      const matchesDate = !fDate || item.data === fDate;
+      return matchesQ && matchesDate;
+    });
+  }
+
+  // listen realtime
+  onValue(agRef, snapshot => {
+    const data = snapshot.val() || {};
+    // transform into array
+    agendamentos = Object.entries(data).map(([id, val]) => ({ id, ...val }));
+    // normalize fields if missing
+    agendamentos = agendamentos.map(a => ({ status: 'Pendente', ...a }));
+    renderActive();
+    renderCanceled();
+  });
+
+  // filters events
+  searchInput.addEventListener('input', () => { renderActive(); renderCanceled(); });
+  dateFilter.addEventListener('change', () => { renderActive(); renderCanceled(); });
+  statusFilter.addEventListener('change', () => { renderActive(); /* canceled unaffected */ });
+  clearFilters.addEventListener('click', () => {
+    searchInput.value = '';
+    dateFilter.value = '';
+    statusFilter.value = '';
+    renderActive(); renderCanceled();
+  });
+
+  // helpers
+  function escapeHtml(text) {
+    if (!text) return '';
+    return String(text).replace(/[&<>"']/g, s => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    })[s]);
+  }
+
+</script>
+</body>
+</html>
